@@ -1,0 +1,20 @@
+plugins { id 'com.android.application' }
+def generatedAppId = project.findProperty('appId') ?: 'com.example.myapp'
+def generatedAppLabel = project.findProperty('appLabel') ?: 'My HTML App'
+android {
+  namespace 'com.htmltoapk.wrapper'
+  compileSdk 35
+  defaultConfig {
+    applicationId generatedAppId
+    minSdk 23
+    targetSdk 35
+    versionCode 1
+    versionName '1.0'
+    manifestPlaceholders = [appLabel: generatedAppLabel]
+  }
+  buildTypes { debug { } }
+  compileOptions {
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
+  }
+}
