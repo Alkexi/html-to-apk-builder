@@ -1,8 +1,25 @@
+
 name: Build HTML APK
 
 on:
-  repository_dispatch:
-    types: [html_to_apk_build]
+  workflow_dispatch:
+    inputs:
+      build_id:
+        description: Build ID
+        required: true
+        type: string
+      app_name:
+        description: Application name
+        required: true
+        type: string
+      package_id:
+        description: Android Package ID
+        required: true
+        type: string
+      build_token:
+        description: Build token
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -10,23 +27,26 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
 
     steps:
       - name: Checkout builder
         uses: actions/checkout@v4
 
-      - name: Download HTML from private Cloudflare bucket
+      - name: Download HTML from Cloudflare
         env:
           WORKER_URL: ${{ secrets.WORKER_URL }}
-          BUILD_ID: ${{ github.event.client_payload.build_id }}
-          BUILD_TOKEN: ${{ github.event.client_payload.token }}
+          BUILD_ID: ${{ inputs.build_id }}
+          BUILD_TOKEN: ${{ inputs.build_token }}
         run: |
           set -euo pipefail
           mkdir -p app/src/main/assets
+
           curl --fail --silent --show-error --retry 5 --retry-delay 3 \
             "$WORKER_URL/internal/input/$BUILD_ID?token=$BUILD_TOKEN" \
             -o app/src/main/assets/index.html
+
+          test -s app/src/main/assets/index.html
 
       - name: Set up JDK
         uses: actions/setup-java@v4
@@ -47,27 +67,32 @@ jobs:
 
       - name: Build debug APK
         env:
-          APP_ID: ${{ github.event.client_payload.package_name }}
-          APP_LABEL: ${{ github.event.client_payload.app_name }}
+          APP_ID: ${{ inputs.package_id }}
+          APP_LABEL: ${{ inputs.app_name }}
         run: |
           set -euo pipefail
+
           gradle --no-daemon assembleDebug \
             -PappId="$APP_ID" \
             -PappLabel="$APP_LABEL"
 
-      - name: Upload APK privately to Cloudflare R2
+      - name: Upload APK to Cloudflare R2
         if: success()
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          BUILD_ID: ${{ github.event.client_payload.build_id }}
+          BUILD_ID: ${{ inputs.build_id }}
         run: |
           set -euo pipefail
+
           aws configure set aws_access_key_id "$R2_ACCESS_KEY_ID"
           aws configure set aws_secret_access_key "$R2_SECRET_ACCESS_KEY"
           aws configure set default.region auto
-          zip -j "html-to-apk-${BUILD_ID}.zip" app/build/outputs/apk/debug/app-debug.apk
+
+          zip -j "html-to-apk-${BUILD_ID}.zip" \
+            app/build/outputs/apk/debug/app-debug.apk
+
           aws s3 cp "html-to-apk-${BUILD_ID}.zip" \
             "s3://html-to-apk-inputs/outputs/${BUILD_ID}.zip" \
             --endpoint-url "https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
@@ -76,19 +101,22 @@ jobs:
         if: always()
         env:
           WORKER_URL: ${{ secrets.WORKER_URL }}
-          BUILD_ID: ${{ github.event.client_payload.build_id }}
-          BUILD_TOKEN: ${{ github.event.client_payload.token }}
+          BUILD_ID: ${{ inputs.build_id }}
+          BUILD_TOKEN: ${{ inputs.build_token }}
           JOB_STATUS: ${{ job.status }}
         run: |
           set -euo pipefail
+
           if [ "$JOB_STATUS" = "success" ]; then
             STATUS="ready"
             ERROR=""
           else
             STATUS="failed"
-            ERROR="Cloud build failed. Open the GitHub Actions run log for details."
+            ERROR="Cloud build failed. Check GitHub Actions logs."
           fi
-          curl --fail --silent --show-error -X POST "$WORKER_URL/internal/update" \
+
+          curl --fail --silent --show-error -X POST \
+            "$WORKER_URL/internal/update" \
             -H "Content-Type: application/json" \
             -d "$(jq -n \
               --arg id "$BUILD_ID" \
