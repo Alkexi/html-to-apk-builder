@@ -1,4 +1,3 @@
-
 name: Build HTML APK
 
 on:
@@ -40,6 +39,7 @@ jobs:
           BUILD_TOKEN: ${{ inputs.build_token }}
         run: |
           set -euo pipefail
+
           mkdir -p app/src/main/assets
 
           curl --fail --silent --show-error --retry 5 --retry-delay 3 \
@@ -58,7 +58,8 @@ jobs:
         uses: android-actions/setup-android@v3
 
       - name: Install Android platform
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -75,6 +76,8 @@ jobs:
           gradle --no-daemon assembleDebug \
             -PappId="$APP_ID" \
             -PappLabel="$APP_LABEL"
+
+          test -s app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload APK to Cloudflare R2
         if: success()
